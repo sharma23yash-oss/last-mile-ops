@@ -1,0 +1,49 @@
+name: Daily MIS
+
+on:
+  schedule:
+    - cron: "30 2 * * *"          # 02:30 UTC = 08:00 IST
+  workflow_dispatch:
+    inputs:
+      end_date:
+        description: "Report date YYYY-MM-DD (blank = yesterday, IST)"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Pick the report date
+        env:
+          INPUT_DATE: ${{ inputs.end_date }}
+        run: |
+          REPORT_DATE="${INPUT_DATE:-$(TZ=Asia/Kolkata date -d yesterday +%F)}"
+          echo "REPORT_DATE=$REPORT_DATE" >> "$GITHUB_ENV"
+
+      # Synthetic data: the 90-day window is regenerated to end on the report date
+      - run: python generate_data.py --end-date "$REPORT_DATE"
+
+      - run: python generate_mis_report.py
+
+      - name: Show the report on the run page
+        run: cat reports/daily_mis_*.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: daily-mis-${{ env.REPORT_DATE }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 30
